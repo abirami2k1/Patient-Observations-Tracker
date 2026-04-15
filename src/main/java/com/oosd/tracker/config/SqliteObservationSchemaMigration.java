@@ -1,0 +1,125 @@
+package com.oosd.tracker.config;
+
+import java.sql.Connection;
+import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.sql.Statement;
+
+import javax.sql.DataSource;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+
+/**
+ * Hibernate {@code ddl-auto=update} does not reliably relax NOT NULL on SQLite when mappings
+ * change. Legacy DBs may still require {@code presence}, {@code amount}, {@code unit}, and
+ * subclass FK columns for every row, which breaks single-table inheritance for measurements.
+ */
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class SqliteObservationSchemaMigration implements ApplicationRunner {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(SqliteObservationSchemaMigration.class);
+
+    private final DataSource dataSource;
+
+    public SqliteObservationSchemaMigration(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) throws Exception {
+        try (Connection connection = dataSource.getConnection()) {
+            if (!isSqlite(connection) || !tableExists(connection, "observation")) {
+                return;
+            }
+            if (!needsSubclassColumnNullableFix(connection)) {
+                return;
+            }
+            LOGGER.warn(
+                    "Repairing SQLite observation table: subclass-only columns must allow NULL (single-table inheritance)."
+            );
+            migrateObservationTable(connection);
+        }
+    }
+
+    private static boolean isSqlite(Connection connection) throws Exception {
+        DatabaseMetaData metaData = connection.getMetaData();
+        return metaData != null
+                && metaData.getURL() != null
+                && metaData.getURL().toLowerCase().startsWith("jdbc:sqlite");
+    }
+
+    private static boolean tableExists(Connection connection, String tableName) throws Exception {
+        try (ResultSet rs = connection.getMetaData().getTables(null, null, tableName, new String[] { "TABLE" })) {
+            return rs.next();
+        }
+    }
+
+    /**
+     * Detect legacy schema where {@code presence} was incorrectly NOT NULL for all rows.
+     */
+    private static boolean needsSubclassColumnNullableFix(Connection connection) throws Exception {
+        try (Statement statement = connection.createStatement();
+                ResultSet rs = statement.executeQuery("PRAGMA table_info(observation)")) {
+            while (rs.next()) {
+                if ("presence".equalsIgnoreCase(rs.getString("name"))) {
+                    return rs.getInt("notnull") == 1;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void migrateObservationTable(Connection connection) throws Exception {
+        boolean previousAutoCommit = connection.getAutoCommit();
+        connection.setAutoCommit(false);
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate(
+                    """
+                    CREATE TABLE observation__st_migrate (
+                      observation_type varchar(31) not null,
+                      id integer not null,
+                      applicability_time timestamp not null,
+                      recording_time timestamp not null,
+                      rejection_reason clob,
+                      status varchar(255) not null,
+                      presence varchar(255),
+                      amount numeric(12,4),
+                      unit varchar(255),
+                      patient_id bigint not null,
+                      protocol_id bigint,
+                      phenomenon_id bigint,
+                      measurement_phenomenon_type_id bigint,
+                      primary key (id)
+                    )
+                    """
+            );
+            statement.executeUpdate(
+                    """
+                    INSERT INTO observation__st_migrate (
+                      observation_type, id, applicability_time, recording_time, rejection_reason, status,
+                      presence, amount, unit, patient_id, protocol_id, phenomenon_id, measurement_phenomenon_type_id
+                    )
+                    SELECT observation_type, id, applicability_time, recording_time, rejection_reason, status,
+                      presence, amount, unit, patient_id, protocol_id, phenomenon_id, measurement_phenomenon_type_id
+                    FROM observation
+                    """
+            );
+            statement.executeUpdate("DROP TABLE observation");
+            statement.executeUpdate("ALTER TABLE observation__st_migrate RENAME TO observation");
+            connection.commit();
+            LOGGER.info("SQLite observation table repair finished.");
+        } catch (Exception e) {
+            connection.rollback();
+            throw e;
+        } finally {
+            connection.setAutoCommit(previousAutoCommit);
+        }
+    }
+}
