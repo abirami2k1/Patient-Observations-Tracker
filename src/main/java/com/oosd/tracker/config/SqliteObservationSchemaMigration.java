@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.Set;
 
 import javax.sql.DataSource;
 
@@ -62,14 +63,24 @@ public class SqliteObservationSchemaMigration implements ApplicationRunner {
     }
 
     /**
-     * Detect legacy schema where {@code presence} was incorrectly NOT NULL for all rows.
+     * Detect legacy schema where subclass-only columns were incorrectly NOT NULL in single-table inheritance.
      */
     private static boolean needsSubclassColumnNullableFix(Connection connection) throws Exception {
+        Set<String> subclassOnlyColumns = Set.of(
+                "presence",
+                "amount",
+                "unit",
+                "phenomenon_id",
+                "measurement_phenomenon_type_id"
+        );
         try (Statement statement = connection.createStatement();
                 ResultSet rs = statement.executeQuery("PRAGMA table_info(observation)")) {
             while (rs.next()) {
-                if ("presence".equalsIgnoreCase(rs.getString("name"))) {
-                    return rs.getInt("notnull") == 1;
+                String columnName = rs.getString("name");
+                if (columnName != null
+                        && subclassOnlyColumns.contains(columnName.toLowerCase())
+                        && rs.getInt("notnull") == 1) {
+                    return true;
                 }
             }
         }
