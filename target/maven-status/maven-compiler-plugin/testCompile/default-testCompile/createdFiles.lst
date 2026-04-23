@@ -1,6 +1,6 @@
-com/oosd/tracker/manager/DiagnosisEngineTest.class
 com/oosd/tracker/command/CommandObjectsTest$1.class
 com/oosd/tracker/factory/ObservationFactoryTest.class
-com/oosd/tracker/engine/SimpleConjunctiveStrategyTest.class
+com/oosd/tracker/strategy/SimpleConjunctiveStrategyTest.class
+com/oosd/tracker/listener/ListenerTest.class
 com/oosd/tracker/command/CommandObjectsTest.class
-com/oosd/tracker/event/ListenerTest.class
+com/oosd/tracker/engine/DiagnosisEngineTest.class

@@ -3,7 +3,7 @@ package com.oosd.tracker.dto;
 import java.util.List;
 import java.util.Set;
 
-import com.oosd.tracker.domain.MeasurementKind;
+import com.oosd.tracker.domain.model.MeasurementKind;
 
 public record PhenomenonTypeResponse(
         Long id,

@@ -7,18 +7,19 @@ import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oosd.tracker.command.CommandLogService;
 import com.oosd.tracker.command.CreatePatientCommand;
-import com.oosd.tracker.domain.Patient;
+import com.oosd.tracker.domain.model.Patient;
+import com.oosd.tracker.exception.NotFoundException;
 import com.oosd.tracker.dto.CreatePatientRequest;
-import com.oosd.tracker.resourceaccess.PatientRepository;
+import com.oosd.tracker.resource.PatientResourceAccess;
 
 @Service
 public class PatientManager {
 
-    private final PatientRepository patientRepository;
+    private final PatientResourceAccess patientRepository;
     private final CommandLogService commandLogService;
     private final ObjectMapper objectMapper;
 
-    public PatientManager(PatientRepository patientRepository, CommandLogService commandLogService, ObjectMapper objectMapper) {
+    public PatientManager(PatientResourceAccess patientRepository, CommandLogService commandLogService, ObjectMapper objectMapper) {
         this.patientRepository = patientRepository;
         this.commandLogService = commandLogService;
         this.objectMapper = objectMapper;

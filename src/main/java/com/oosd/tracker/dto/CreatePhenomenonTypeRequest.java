@@ -2,7 +2,7 @@ package com.oosd.tracker.dto;
 
 import java.util.Set;
 
-import com.oosd.tracker.domain.MeasurementKind;
+import com.oosd.tracker.domain.model.MeasurementKind;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

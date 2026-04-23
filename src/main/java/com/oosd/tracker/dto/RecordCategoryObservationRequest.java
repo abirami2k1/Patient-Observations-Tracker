@@ -2,7 +2,7 @@ package com.oosd.tracker.dto;
 
 import java.time.LocalDateTime;
 
-import com.oosd.tracker.domain.Presence;
+import com.oosd.tracker.domain.model.Presence;
 
 import jakarta.validation.constraints.NotNull;
 

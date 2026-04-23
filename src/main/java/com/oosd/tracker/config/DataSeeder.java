@@ -10,16 +10,16 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import com.oosd.tracker.domain.AccuracyRating;
-import com.oosd.tracker.domain.AssociativeFunction;
-import com.oosd.tracker.domain.MeasurementKind;
-import com.oosd.tracker.domain.Phenomenon;
-import com.oosd.tracker.domain.PhenomenonType;
-import com.oosd.tracker.domain.Protocol;
-import com.oosd.tracker.resourceaccess.AssociativeFunctionRepository;
-import com.oosd.tracker.resourceaccess.PhenomenonRepository;
-import com.oosd.tracker.resourceaccess.PhenomenonTypeRepository;
-import com.oosd.tracker.resourceaccess.ProtocolRepository;
+import com.oosd.tracker.domain.model.AccuracyRating;
+import com.oosd.tracker.domain.model.AssociativeFunction;
+import com.oosd.tracker.domain.model.MeasurementKind;
+import com.oosd.tracker.domain.model.Phenomenon;
+import com.oosd.tracker.domain.model.PhenomenonType;
+import com.oosd.tracker.domain.model.Protocol;
+import com.oosd.tracker.resource.AssociativeFunctionResourceAccess;
+import com.oosd.tracker.resource.PhenomenonResourceAccess;
+import com.oosd.tracker.resource.PhenomenonTypeResourceAccess;
+import com.oosd.tracker.resource.ProtocolResourceAccess;
 
 @Configuration
 public class DataSeeder {
@@ -28,10 +28,10 @@ public class DataSeeder {
 
     @Bean
     CommandLineRunner seedCatalogueAndRules(
-            PhenomenonTypeRepository phenomenonTypeRepository,
-            PhenomenonRepository phenomenonRepository,
-            AssociativeFunctionRepository associativeFunctionRepository,
-            ProtocolRepository protocolRepository
+            PhenomenonTypeResourceAccess phenomenonTypeRepository,
+            PhenomenonResourceAccess phenomenonRepository,
+            AssociativeFunctionResourceAccess associativeFunctionRepository,
+            ProtocolResourceAccess protocolRepository
     ) {
         return args -> {
             seedPhenomenonTypes(phenomenonTypeRepository, phenomenonRepository);
@@ -41,8 +41,8 @@ public class DataSeeder {
     }
 
     private void seedPhenomenonTypes(
-            PhenomenonTypeRepository phenomenonTypeRepository,
-            PhenomenonRepository phenomenonRepository
+            PhenomenonTypeResourceAccess phenomenonTypeRepository,
+            PhenomenonResourceAccess phenomenonRepository
     ) {
         ensureQuantitativeType(phenomenonTypeRepository, "Body Temperature", Set.of("C", "F"));
         ensureQuantitativeType(phenomenonTypeRepository, "Blood Glucose", Set.of("mg/dL", "mmol/L"));
@@ -52,7 +52,7 @@ public class DataSeeder {
         ensureQualitativeType(phenomenonTypeRepository, phenomenonRepository, "Symptom", Set.of("Fever", "High Risk"));
     }
 
-    private void seedProtocols(ProtocolRepository protocolRepository) {
+    private void seedProtocols(ProtocolResourceAccess protocolRepository) {
         ensureProtocol(
                 protocolRepository,
                 "Standard Thermometer",
@@ -74,9 +74,9 @@ public class DataSeeder {
     }
 
     private void seedStarterRuleIfMissing(
-            PhenomenonTypeRepository phenomenonTypeRepository,
-            PhenomenonRepository phenomenonRepository,
-            AssociativeFunctionRepository associativeFunctionRepository
+            PhenomenonTypeResourceAccess phenomenonTypeRepository,
+            PhenomenonResourceAccess phenomenonRepository,
+            AssociativeFunctionResourceAccess associativeFunctionRepository
     ) {
         if (associativeFunctionRepository.findByName(RULE_NAME).isPresent()) {
             return;
@@ -112,8 +112,8 @@ public class DataSeeder {
     }
 
     private Phenomenon findOrCreatePhenomenon(
-            PhenomenonTypeRepository phenomenonTypeRepository,
-            PhenomenonRepository phenomenonRepository,
+            PhenomenonTypeResourceAccess phenomenonTypeRepository,
+            PhenomenonResourceAccess phenomenonRepository,
             String typeName,
             String phenomenonName
     ) {
@@ -135,7 +135,7 @@ public class DataSeeder {
     }
 
     private void ensureQuantitativeType(
-            PhenomenonTypeRepository phenomenonTypeRepository,
+            PhenomenonTypeResourceAccess phenomenonTypeRepository,
             String name,
             Set<String> defaultUnits
     ) {
@@ -159,8 +159,8 @@ public class DataSeeder {
     }
 
     private void ensureQualitativeType(
-            PhenomenonTypeRepository phenomenonTypeRepository,
-            PhenomenonRepository phenomenonRepository,
+            PhenomenonTypeResourceAccess phenomenonTypeRepository,
+            PhenomenonResourceAccess phenomenonRepository,
             String name,
             Set<String> phenomenaNames
     ) {
@@ -195,7 +195,7 @@ public class DataSeeder {
     }
 
     private void ensureProtocol(
-            ProtocolRepository protocolRepository,
+            ProtocolResourceAccess protocolRepository,
             String name,
             String description,
             AccuracyRating accuracyRating

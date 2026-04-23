@@ -2,7 +2,6 @@ package com.oosd.tracker.manager;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.List;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -12,66 +11,55 @@ import com.oosd.tracker.command.CommandLogService;
 import com.oosd.tracker.command.RecordCategoryObservationCommand;
 import com.oosd.tracker.command.RecordMeasurementCommand;
 import com.oosd.tracker.command.RejectObservationCommand;
-import com.oosd.tracker.domain.AuditEventType;
-import com.oosd.tracker.domain.CategoryObservation;
-import com.oosd.tracker.domain.Measurement;
-import com.oosd.tracker.domain.Observation;
-import com.oosd.tracker.domain.ObservationStatus;
-import com.oosd.tracker.domain.Patient;
-import com.oosd.tracker.domain.Phenomenon;
-import com.oosd.tracker.domain.PhenomenonType;
-import com.oosd.tracker.domain.Protocol;
+import com.oosd.tracker.domain.event.ObservationSavedEvent;
+import com.oosd.tracker.domain.model.AuditEventType;
+import com.oosd.tracker.domain.model.CategoryObservation;
+import com.oosd.tracker.domain.model.Measurement;
+import com.oosd.tracker.domain.model.Observation;
+import com.oosd.tracker.domain.model.ObservationStatus;
 import com.oosd.tracker.dto.RecordCategoryObservationRequest;
 import com.oosd.tracker.dto.RecordMeasurementRequest;
 import com.oosd.tracker.dto.RejectObservationRequest;
-import com.oosd.tracker.event.ObservationEvent;
-import com.oosd.tracker.factory.ObservationFactory;
-import com.oosd.tracker.resourceaccess.ObservationRepository;
-import com.oosd.tracker.resourceaccess.PhenomenonRepository;
-import com.oosd.tracker.resourceaccess.PhenomenonTypeRepository;
-import com.oosd.tracker.resourceaccess.ProtocolRepository;
+import com.oosd.tracker.exception.BadRequestException;
+import com.oosd.tracker.exception.NotFoundException;
+import com.oosd.tracker.processor.ObservationProcessor;
+import com.oosd.tracker.processor.ObservationRequest;
+import com.oosd.tracker.processor.ObservationRequestKind;
+import com.oosd.tracker.resource.ObservationResourceAccess;
+import com.oosd.tracker.resource.PatientResourceAccess;
 
 @Service
 public class ObservationManager {
 
-    private final ObservationRepository observationRepository;
-    private final PatientManager patientManager;
-    private final PhenomenonTypeRepository phenomenonTypeRepository;
-    private final PhenomenonRepository phenomenonRepository;
-    private final ProtocolRepository protocolRepository;
-    private final ObservationFactory observationFactory;
+    private final ObservationResourceAccess observationResourceAccess;
+    private final PatientResourceAccess patientResourceAccess;
+    private final ObservationProcessor observationProcessor;
     private final ApplicationEventPublisher eventPublisher;
     private final CommandLogService commandLogService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public ObservationManager(
-            ObservationRepository observationRepository,
-            PatientManager patientManager,
-            PhenomenonTypeRepository phenomenonTypeRepository,
-            PhenomenonRepository phenomenonRepository,
-            ProtocolRepository protocolRepository,
-            ObservationFactory observationFactory,
+            ObservationResourceAccess observationResourceAccess,
+            PatientResourceAccess patientResourceAccess,
+            ObservationProcessor observationProcessor,
             ApplicationEventPublisher eventPublisher,
             CommandLogService commandLogService,
             ObjectMapper objectMapper,
             Clock clock
     ) {
-        this.observationRepository = observationRepository;
-        this.patientManager = patientManager;
-        this.phenomenonTypeRepository = phenomenonTypeRepository;
-        this.phenomenonRepository = phenomenonRepository;
-        this.protocolRepository = protocolRepository;
-        this.observationFactory = observationFactory;
+        this.observationResourceAccess = observationResourceAccess;
+        this.patientResourceAccess = patientResourceAccess;
+        this.observationProcessor = observationProcessor;
         this.eventPublisher = eventPublisher;
         this.commandLogService = commandLogService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
 
-    public List<Observation> listPatientObservations(Long patientId) {
-        patientManager.getPatient(patientId);
-        return observationRepository.findByPatientIdOrderByRecordingTimeDescIdDesc(patientId);
+    public java.util.List<Observation> listPatientObservations(Long patientId) {
+        requirePatient(patientId);
+        return observationResourceAccess.findByPatientIdOrderByRecordingTimeDescIdDesc(patientId);
     }
 
     public Measurement recordMeasurement(RecordMeasurementRequest request) {
@@ -79,21 +67,23 @@ public class ObservationManager {
                 request,
                 objectMapper,
                 () -> {
-                    Patient patient = patientManager.getPatient(request.patientId());
-                    PhenomenonType phenomenonType = phenomenonTypeRepository.findById(request.phenomenonTypeId())
-                            .orElseThrow(() -> new NotFoundException("Phenomenon type not found"));
-                    Protocol protocol = resolveProtocol(request.protocolId());
                     LocalDateTime now = LocalDateTime.now(clock);
-                    Measurement measurement = observationFactory.createMeasurement(
-                            patient,
-                            phenomenonType,
+                    ObservationRequest observationRequest = new ObservationRequest(
+                            ObservationRequestKind.MEASUREMENT,
+                            request.patientId(),
+                            request.phenomenonTypeId(),
+                            null,
                             request.amount(),
                             request.unit(),
-                            protocol,
+                            null,
+                            request.applicabilityTime(),
+                            request.protocolId(),
                             now,
-                            request.applicabilityTime() != null ? request.applicabilityTime() : now
+                            null
                     );
-                    Measurement saved = observationRepository.save(measurement);
+                    ObservationRequest processed = observationProcessor.process(observationRequest);
+                    Measurement saved = (Measurement) observationResourceAccess.findById(processed.savedObservationId())
+                            .orElseThrow(() -> new NotFoundException("Observation not found after save"));
                     publish(saved, AuditEventType.OBSERVATION_CREATED, "Measurement recorded");
                     return saved;
                 }
@@ -106,20 +96,23 @@ public class ObservationManager {
                 request,
                 objectMapper,
                 () -> {
-                    Patient patient = patientManager.getPatient(request.patientId());
-                    Phenomenon phenomenon = phenomenonRepository.findById(request.phenomenonId())
-                            .orElseThrow(() -> new NotFoundException("Phenomenon not found"));
-                    Protocol protocol = resolveProtocol(request.protocolId());
                     LocalDateTime now = LocalDateTime.now(clock);
-                    CategoryObservation categoryObservation = observationFactory.createCategoryObservation(
-                            patient,
-                            phenomenon,
+                    ObservationRequest observationRequest = new ObservationRequest(
+                            ObservationRequestKind.CATEGORY,
+                            request.patientId(),
+                            null,
+                            request.phenomenonId(),
+                            null,
+                            null,
                             request.presence(),
-                            protocol,
+                            request.applicabilityTime(),
+                            request.protocolId(),
                             now,
-                            request.applicabilityTime() != null ? request.applicabilityTime() : now
+                            null
                     );
-                    CategoryObservation saved = observationRepository.save(categoryObservation);
+                    ObservationRequest processed = observationProcessor.process(observationRequest);
+                    CategoryObservation saved = (CategoryObservation) observationResourceAccess.findById(processed.savedObservationId())
+                            .orElseThrow(() -> new NotFoundException("Observation not found after save"));
                     publish(saved, AuditEventType.OBSERVATION_CREATED, "Category observation recorded");
                     return saved;
                 }
@@ -133,14 +126,14 @@ public class ObservationManager {
                 request,
                 objectMapper,
                 () -> {
-                    Observation observation = observationRepository.findById(observationId)
+                    Observation observation = observationResourceAccess.findById(observationId)
                             .orElseThrow(() -> new NotFoundException("Observation not found"));
                     if (observation.getStatus() == ObservationStatus.REJECTED) {
                         throw new BadRequestException("Observation is already rejected");
                     }
                     observation.setStatus(ObservationStatus.REJECTED);
                     observation.setRejectionReason(request.reason());
-                    Observation saved = observationRepository.save(observation);
+                    Observation saved = observationResourceAccess.save(observation);
                     publish(saved, AuditEventType.OBSERVATION_REJECTED, request.reason());
                     return saved;
                 }
@@ -148,16 +141,14 @@ public class ObservationManager {
         return commandLogService.execute(command);
     }
 
-    private Protocol resolveProtocol(Long protocolId) {
-        if (protocolId == null) {
-            return null;
-        }
-        return protocolRepository.findById(protocolId)
-                .orElseThrow(() -> new NotFoundException("Protocol not found"));
+    private void requirePatient(Long patientId) {
+        patientResourceAccess.findById(patientId)
+                .orElseThrow(() -> new NotFoundException("Patient not found"));
     }
 
     private void publish(Observation observation, AuditEventType eventType, String details) {
-        eventPublisher.publishEvent(new ObservationEvent(
+        eventPublisher.publishEvent(new ObservationSavedEvent(
+                this,
                 observation,
                 eventType,
                 LocalDateTime.now(clock),

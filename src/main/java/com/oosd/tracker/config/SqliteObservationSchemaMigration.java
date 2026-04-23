@@ -39,7 +39,9 @@ public class SqliteObservationSchemaMigration implements ApplicationRunner {
             if (!isSqlite(connection) || !tableExists(connection, "observation")) {
                 return;
             }
-            if (!needsSubclassColumnNullableFix(connection)) {
+            boolean needsNullableFix = needsSubclassColumnNullableFix(connection);
+            boolean missingSourceColumn = !columnExists(connection, "observation", "source");
+            if (!needsNullableFix && !missingSourceColumn) {
                 return;
             }
             LOGGER.warn(
@@ -60,6 +62,19 @@ public class SqliteObservationSchemaMigration implements ApplicationRunner {
         try (ResultSet rs = connection.getMetaData().getTables(null, null, tableName, new String[] { "TABLE" })) {
             return rs.next();
         }
+    }
+
+    private static boolean columnExists(Connection connection, String tableName, String columnName) throws Exception {
+        try (Statement statement = connection.createStatement();
+                ResultSet rs = statement.executeQuery("PRAGMA table_info(" + tableName + ")")) {
+            while (rs.next()) {
+                String existingColumn = rs.getString("name");
+                if (existingColumn != null && existingColumn.equalsIgnoreCase(columnName)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -99,6 +114,7 @@ public class SqliteObservationSchemaMigration implements ApplicationRunner {
                       applicability_time timestamp not null,
                       recording_time timestamp not null,
                       rejection_reason clob,
+                      source varchar(255) not null,
                       status varchar(255) not null,
                       presence varchar(255),
                       amount numeric(12,4),
@@ -114,10 +130,10 @@ public class SqliteObservationSchemaMigration implements ApplicationRunner {
             statement.executeUpdate(
                     """
                     INSERT INTO observation__st_migrate (
-                      observation_type, id, applicability_time, recording_time, rejection_reason, status,
+                      observation_type, id, applicability_time, recording_time, rejection_reason, source, status,
                       presence, amount, unit, patient_id, protocol_id, phenomenon_id, measurement_phenomenon_type_id
                     )
-                    SELECT observation_type, id, applicability_time, recording_time, rejection_reason, status,
+                    SELECT observation_type, id, applicability_time, recording_time, rejection_reason, 'MANUAL', status,
                       presence, amount, unit, patient_id, protocol_id, phenomenon_id, measurement_phenomenon_type_id
                     FROM observation
                     """

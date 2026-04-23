@@ -5,18 +5,24 @@ import java.time.LocalDateTime;
 
 import org.springframework.stereotype.Component;
 
-import com.oosd.tracker.domain.CategoryObservation;
-import com.oosd.tracker.domain.Measurement;
-import com.oosd.tracker.domain.MeasurementKind;
-import com.oosd.tracker.domain.Patient;
-import com.oosd.tracker.domain.Phenomenon;
-import com.oosd.tracker.domain.PhenomenonType;
-import com.oosd.tracker.domain.Presence;
-import com.oosd.tracker.domain.Protocol;
-import com.oosd.tracker.manager.BadRequestException;
+import com.oosd.tracker.domain.model.CategoryObservation;
+import com.oosd.tracker.domain.model.Measurement;
+import com.oosd.tracker.domain.model.ObservationSource;
+import com.oosd.tracker.domain.model.Patient;
+import com.oosd.tracker.domain.model.Phenomenon;
+import com.oosd.tracker.domain.model.PhenomenonType;
+import com.oosd.tracker.domain.model.Presence;
+import com.oosd.tracker.domain.model.Protocol;
+import com.oosd.tracker.engine.ObservationValidationEngine;
 
 @Component
 public class ObservationFactory {
+
+    private final ObservationValidationEngine observationValidationEngine;
+
+    public ObservationFactory(ObservationValidationEngine observationValidationEngine) {
+        this.observationValidationEngine = observationValidationEngine;
+    }
 
     public Measurement createMeasurement(
             Patient patient,
@@ -27,12 +33,8 @@ public class ObservationFactory {
             LocalDateTime recordingTime,
             LocalDateTime applicabilityTime
     ) {
-        if (phenomenonType.getMeasurementKind() != MeasurementKind.QUANTITATIVE) {
-            throw new BadRequestException("Measurement requires a quantitative phenomenon type");
-        }
-        if (!phenomenonType.getAllowedUnits().contains(unit)) {
-            throw new BadRequestException("Unit is not allowed for the selected phenomenon type");
-        }
+        observationValidationEngine.requireQuantitativeType(phenomenonType);
+        validateUnit(phenomenonType, unit);
 
         Measurement measurement = new Measurement();
         measurement.setPatient(patient);
@@ -42,6 +44,7 @@ public class ObservationFactory {
         measurement.setProtocol(protocol);
         measurement.setRecordingTime(recordingTime);
         measurement.setApplicabilityTime(applicabilityTime);
+        measurement.setSource(ObservationSource.MANUAL);
         return measurement;
     }
 
@@ -53,12 +56,8 @@ public class ObservationFactory {
             LocalDateTime recordingTime,
             LocalDateTime applicabilityTime
     ) {
-        if (phenomenon.getPhenomenonType().getMeasurementKind() != MeasurementKind.QUALITATIVE) {
-            throw new BadRequestException("Category observation requires a qualitative phenomenon");
-        }
-        if (phenomenon.getPhenomenonType().getPhenomena().stream().noneMatch(existing -> existing.getId().equals(phenomenon.getId()))) {
-            throw new BadRequestException("Phenomenon does not belong to its declared phenomenon type");
-        }
+        observationValidationEngine.requireQualitativePhenomenon(phenomenon);
+        observationValidationEngine.requirePhenomenonBelongsToDeclaredType(phenomenon);
 
         CategoryObservation categoryObservation = new CategoryObservation();
         categoryObservation.setPatient(patient);
@@ -67,6 +66,11 @@ public class ObservationFactory {
         categoryObservation.setProtocol(protocol);
         categoryObservation.setRecordingTime(recordingTime);
         categoryObservation.setApplicabilityTime(applicabilityTime);
+        categoryObservation.setSource(ObservationSource.MANUAL);
         return categoryObservation;
+    }
+
+    private void validateUnit(PhenomenonType phenomenonType, String unit) {
+        observationValidationEngine.validateUnit(phenomenonType, unit);
     }
 }

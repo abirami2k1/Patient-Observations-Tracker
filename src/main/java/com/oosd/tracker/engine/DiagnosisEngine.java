@@ -6,26 +6,30 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
-import com.oosd.tracker.domain.AssociativeFunction;
-import com.oosd.tracker.domain.CategoryObservation;
-import com.oosd.tracker.domain.Observation;
-import com.oosd.tracker.domain.ObservationStatus;
-import com.oosd.tracker.domain.Phenomenon;
-import com.oosd.tracker.domain.Presence;
+import com.oosd.tracker.domain.model.AssociativeFunction;
+import com.oosd.tracker.domain.model.CategoryObservation;
+import com.oosd.tracker.domain.model.Observation;
+import com.oosd.tracker.domain.model.ObservationStatus;
+import com.oosd.tracker.domain.model.Phenomenon;
+import com.oosd.tracker.domain.model.Presence;
+import com.oosd.tracker.strategy.DiagnosisStrategy;
 
 @Service
 public class DiagnosisEngine {
 
     private final DiagnosisStrategy diagnosisStrategy;
-    private final ObservationProcessor observationProcessor;
+    private final InferenceObservationPreprocessor inferenceObservationPreprocessor;
 
-    public DiagnosisEngine(DiagnosisStrategy diagnosisStrategy, ObservationProcessor observationProcessor) {
+    public DiagnosisEngine(
+            DiagnosisStrategy diagnosisStrategy,
+            InferenceObservationPreprocessor inferenceObservationPreprocessor
+    ) {
         this.diagnosisStrategy = diagnosisStrategy;
-        this.observationProcessor = observationProcessor;
+        this.inferenceObservationPreprocessor = inferenceObservationPreprocessor;
     }
 
     public List<Phenomenon> infer(List<AssociativeFunction> rules, List<Observation> observations) {
-        List<Observation> processedObservations = observationProcessor.process(observations);
+        List<Observation> processedObservations = inferenceObservationPreprocessor.preprocess(observations);
         Set<Long> alreadyPresent = processedObservations.stream()
                 .filter(observation -> observation.getStatus() == ObservationStatus.ACTIVE)
                 .filter(CategoryObservation.class::isInstance)

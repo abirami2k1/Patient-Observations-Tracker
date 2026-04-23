@@ -5,17 +5,17 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 
 import com.oosd.tracker.command.CommandLogService;
-import com.oosd.tracker.domain.AuditLogEntry;
-import com.oosd.tracker.domain.CommandLogEntry;
-import com.oosd.tracker.resourceaccess.AuditLogRepository;
+import com.oosd.tracker.domain.model.AuditLogEntry;
+import com.oosd.tracker.domain.model.CommandLogEntry;
+import com.oosd.tracker.resource.AuditLogResourceAccess;
 
 @Service
 public class LogManager {
 
     private final CommandLogService commandLogService;
-    private final AuditLogRepository auditLogRepository;
+    private final AuditLogResourceAccess auditLogRepository;
 
-    public LogManager(CommandLogService commandLogService, AuditLogRepository auditLogRepository) {
+    public LogManager(CommandLogService commandLogService, AuditLogResourceAccess auditLogRepository) {
         this.commandLogService = commandLogService;
         this.auditLogRepository = auditLogRepository;
     }

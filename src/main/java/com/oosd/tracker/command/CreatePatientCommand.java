@@ -2,18 +2,18 @@ package com.oosd.tracker.command;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.oosd.tracker.domain.Patient;
+import com.oosd.tracker.domain.model.Patient;
 import com.oosd.tracker.dto.CreatePatientRequest;
-import com.oosd.tracker.manager.BadRequestException;
-import com.oosd.tracker.resourceaccess.PatientRepository;
+import com.oosd.tracker.exception.BadRequestException;
+import com.oosd.tracker.resource.PatientResourceAccess;
 
 public class CreatePatientCommand implements Command<Patient> {
 
     private final CreatePatientRequest request;
-    private final PatientRepository patientRepository;
+    private final PatientResourceAccess patientRepository;
     private final ObjectMapper objectMapper;
 
-    public CreatePatientCommand(CreatePatientRequest request, PatientRepository patientRepository, ObjectMapper objectMapper) {
+    public CreatePatientCommand(CreatePatientRequest request, PatientResourceAccess patientRepository, ObjectMapper objectMapper) {
         this.request = request;
         this.patientRepository = patientRepository;
         this.objectMapper = objectMapper;

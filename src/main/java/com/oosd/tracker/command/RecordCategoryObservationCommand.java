@@ -2,9 +2,9 @@ package com.oosd.tracker.command;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.oosd.tracker.domain.CategoryObservation;
+import com.oosd.tracker.domain.model.CategoryObservation;
 import com.oosd.tracker.dto.RecordCategoryObservationRequest;
-import com.oosd.tracker.manager.BadRequestException;
+import com.oosd.tracker.exception.BadRequestException;
 
 public class RecordCategoryObservationCommand implements Command<CategoryObservation> {
 

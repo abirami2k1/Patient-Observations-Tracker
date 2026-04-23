@@ -3,8 +3,8 @@ package com.oosd.tracker.dto;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-import com.oosd.tracker.domain.ObservationStatus;
-import com.oosd.tracker.domain.Presence;
+import com.oosd.tracker.domain.model.ObservationStatus;
+import com.oosd.tracker.domain.model.Presence;
 
 public record ObservationResponse(
         Long id,

@@ -1,6 +1,6 @@
 package com.oosd.tracker.dto;
 
-import com.oosd.tracker.domain.AccuracyRating;
+import com.oosd.tracker.domain.model.AccuracyRating;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
