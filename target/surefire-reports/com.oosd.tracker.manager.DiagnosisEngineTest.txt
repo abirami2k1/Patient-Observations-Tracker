@@ -1,4 +1,0 @@
--------------------------------------------------------------------------------
-Test set: com.oosd.tracker.manager.DiagnosisEngineTest
--------------------------------------------------------------------------------
-Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 21.39 s -- in com.oosd.tracker.manager.DiagnosisEngineTest
