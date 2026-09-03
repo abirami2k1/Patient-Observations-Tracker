@@ -8,6 +8,21 @@ const configuredApiBase = explicitApiBase
         : "https://patient-observations-tracker.onrender.com");
 
 const API_BASE = configuredApiBase.replace(/\/$/, "");
+let currentUser = null;
+
+function markActiveNavLink() {
+    const current = window.location.pathname.split("/").pop() || "index.html";
+    document.querySelectorAll("header nav a[href]").forEach(link => {
+        const href = link.getAttribute("href");
+        const active = href === current || (current === "" && href === "index.html");
+        link.classList.toggle("is-active", active);
+        if (active) {
+            link.setAttribute("aria-current", "page");
+        } else {
+            link.removeAttribute("aria-current");
+        }
+    });
+}
 
 function apiUrl(path) {
     if (/^https?:\/\//.test(path)) {
@@ -19,6 +34,7 @@ function apiUrl(path) {
 async function request(url, options = {}) {
     const response = await fetch(apiUrl(url), {
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         ...options
     });
     if (!response.ok) {
@@ -35,6 +51,38 @@ async function request(url, options = {}) {
     return text ? JSON.parse(text) : null;
 }
 
+async function initUserSession() {
+    const nav = document.querySelector("header nav");
+    if (!nav) {
+        return;
+    }
+    const users = await request("/api/users");
+    const wrapper = document.createElement("label");
+    wrapper.style.marginLeft = "auto";
+    wrapper.style.display = "flex";
+    wrapper.style.alignItems = "center";
+    wrapper.style.gap = "0.4rem";
+    wrapper.style.color = "#dbeafe";
+    wrapper.textContent = "User";
+    const select = document.createElement("select");
+    select.id = "login-user-select";
+    select.style.padding = "0.25rem 0.4rem";
+    select.innerHTML = users.map(user =>
+        `<option value="${user.id}" ${user.current ? "selected" : ""}>${escapeHtml(user.username)} (${user.role})</option>`
+    ).join("");
+    select.addEventListener("change", async () => {
+        await request("/api/login", {
+            method: "POST",
+            body: JSON.stringify({ userId: Number(select.value) })
+        });
+        currentUser = users.find(user => user.id === Number(select.value)) || null;
+        await loadLogsPage();
+    });
+    wrapper.appendChild(select);
+    nav.appendChild(wrapper);
+    currentUser = users.find(user => user.current) || users[0] || null;
+}
+
 function setMessage(id, message, isError = false) {
     const element = document.getElementById(id);
     if (!element) {
@@ -48,17 +96,11 @@ function toIsoOrNull(localValue) {
     return localValue ? new Date(localValue).toISOString().slice(0, 19) : null;
 }
 
-
-function formatDatetimeLocal(date) {
-    const pad = value => String(value).padStart(2, "0");
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function setDefaultApplicabilityInputs() {
-    const value = formatDatetimeLocal(new Date());
-    document.querySelectorAll('input[name="applicabilityTime"]').forEach(input => {
-        input.value = value;
-    });
+function syncPlaceholderState(element) {
+    if (!element) {
+        return;
+    }
+    element.classList.toggle("is-placeholder", !element.value);
 }
 
 function escapeHtml(text) {
@@ -133,6 +175,41 @@ async function loadCataloguePage() {
 
     const kindSelect = document.getElementById("kind-select");
     const kindDetailCaption = document.getElementById("kind-detail-caption");
+    const catalogueMain = document.querySelector("main.catalogue-main");
+    let rulesPanel = document.getElementById("rules-panel");
+    let hierarchyPanel = document.getElementById("hierarchy-panel");
+    if (!rulesPanel && catalogueMain) {
+        rulesPanel = document.createElement("section");
+        rulesPanel.id = "rules-panel";
+        rulesPanel.className = "panel catalogue-data";
+        rulesPanel.innerHTML = `
+            <h2>Associative functions</h2>
+            <table>
+                <thead><tr><th>Rule</th><th>Product</th><th>Strategy</th><th>Threshold</th><th>Action</th></tr></thead>
+                <tbody id="rules-table"></tbody>
+            </table>
+            <p id="rules-strategy-message" class="message"></p>`;
+        catalogueMain.appendChild(rulesPanel);
+    }
+    upgradeAssociativeRulesPanelChrome();
+    if (!hierarchyPanel && catalogueMain) {
+        hierarchyPanel = document.createElement("section");
+        hierarchyPanel.id = "hierarchy-panel";
+        hierarchyPanel.className = "panel";
+        hierarchyPanel.innerHTML = `
+            <h2>Phenomenon hierarchy</h2>
+            <form id="parent-concept-form">
+                <label>Child concept
+                    <select id="child-concept-select" required></select>
+                </label>
+                <label>Parent concept (optional)
+                    <select id="parent-concept-select"><option value="">None</option></select>
+                </label>
+                <button type="submit">Save parent</button>
+            </form>
+            <p id="hierarchy-message" class="message"></p>`;
+        catalogueMain.appendChild(hierarchyPanel);
+    }
 
     function syncKindFields() {
         const qualitative = kindSelect.value === "QUALITATIVE";
@@ -141,10 +218,72 @@ async function loadCataloguePage() {
             : "Allowed units (comma separated)";
     }
 
+    /** Older sessions may have the rules panel without Action column or feedback line. */
+    function upgradeAssociativeRulesPanelChrome() {
+        const rulesPanel = document.getElementById("rules-panel");
+        if (!rulesPanel) {
+            return;
+        }
+        const theadRow = rulesPanel.querySelector("thead tr");
+        if (theadRow && theadRow.cells.length === 4) {
+            const th = document.createElement("th");
+            th.textContent = "Action";
+            theadRow.appendChild(th);
+        }
+        const hint = rulesPanel.querySelector(".obs-table-meta");
+        if (!hint) {
+            const p = document.createElement("p");
+            p.className = "obs-table-meta";
+            const h2 = rulesPanel.querySelector("h2");
+            if (h2 && h2.nextSibling) {
+                rulesPanel.insertBefore(p, h2.nextSibling);
+            } else {
+                rulesPanel.insertBefore(p, rulesPanel.firstChild.nextSibling);
+            }
+        }
+        if (!document.getElementById("rules-strategy-message")) {
+            const msg = document.createElement("p");
+            msg.id = "rules-strategy-message";
+            msg.className = "message";
+            rulesPanel.appendChild(msg);
+        }
+    }
+
+    async function saveAssociativeRuleStrategy(ruleId) {
+        const msg = document.getElementById("rules-strategy-message");
+        const strategyEl = document.querySelector(`.rule-strategy-select[data-id="${ruleId}"]`);
+        const thresholdEl = document.querySelector(`.rule-threshold-input[data-id="${ruleId}"]`);
+        if (!strategyEl || !thresholdEl) {
+            return;
+        }
+        const strategy = strategyEl.value;
+        const thresholdRaw = thresholdEl.value;
+        try {
+            await request(`/api/associative-functions/${ruleId}/strategy`, {
+                method: "PUT",
+                body: JSON.stringify({
+                    strategyType: strategy,
+                    threshold: thresholdRaw === "" ? null : Number(thresholdRaw)
+                })
+            });
+            if (msg) {
+                msg.textContent = "Rule settings saved.";
+                msg.dataset.level = "ok";
+            }
+        } catch (error) {
+            if (msg) {
+                msg.textContent = error.message || "Save failed.";
+                msg.dataset.level = "error";
+            }
+        }
+    }
+
     async function refreshCatalogue() {
-        const [phenomenonTypes, protocols] = await Promise.all([
+        const [phenomenonTypes, protocols, rules, phenomena] = await Promise.all([
             request("/api/phenomenon-types"),
-            request("/api/protocols")
+            request("/api/protocols"),
+            request("/api/associative-functions"),
+            request("/api/phenomena")
         ]);
 
         const quantitative = phenomenonTypes.filter(type => type.measurementKind === "QUANTITATIVE");
@@ -184,6 +323,35 @@ async function loadCataloguePage() {
                 <td>${protocol.description ? escapeHtml(protocol.description) : "—"}</td>
             </tr>
         `).join("");
+
+        const rulesTable = document.getElementById("rules-table");
+        if (rulesTable) {
+            rulesTable.innerHTML = rules.map(rule => `
+                <tr>
+                    <td>${escapeHtml(rule.name)}</td>
+                    <td>${escapeHtml(rule.productConceptName)}</td>
+                    <td>
+                        <select class="rule-strategy-select" data-id="${rule.id}">
+                            <option value="CONJUNCTIVE" ${rule.strategyType === "CONJUNCTIVE" ? "selected" : ""}>CONJUNCTIVE</option>
+                            <option value="WEIGHTED" ${rule.strategyType === "WEIGHTED" ? "selected" : ""}>WEIGHTED</option>
+                        </select>
+                    </td>
+                    <td><input class="rule-threshold-input" data-id="${rule.id}" type="number" step="0.1" value="${rule.threshold ?? ""}"></td>
+                    <td><button type="button" class="rule-save-btn" data-rule-id="${rule.id}">Save</button></td>
+                </tr>
+            `).join("");
+            rulesTable.querySelectorAll(".rule-save-btn").forEach(button => {
+                button.addEventListener("click", () => saveAssociativeRuleStrategy(Number(button.dataset.ruleId)));
+            });
+        }
+
+        const childSelect = document.getElementById("child-concept-select");
+        const parentSelect = document.getElementById("parent-concept-select");
+        if (childSelect && parentSelect) {
+            const options = phenomena.map(phen => `<option value="${phen.id}">${escapeHtml(phen.name)}</option>`).join("");
+            childSelect.innerHTML = options;
+            parentSelect.innerHTML = `<option value="">None</option>${options}`;
+        }
     }
 
     document.getElementById("phenomenon-type-form").addEventListener("submit", async event => {
@@ -230,6 +398,20 @@ async function loadCataloguePage() {
         }
     });
 
+    const parentConceptForm = document.getElementById("parent-concept-form");
+    if (parentConceptForm) {
+        parentConceptForm.addEventListener("submit", async event => {
+            event.preventDefault();
+            const childId = Number(document.getElementById("child-concept-select").value);
+            const parentRaw = document.getElementById("parent-concept-select").value;
+            await request(`/api/phenomena/${childId}/parent`, {
+                method: "PUT",
+                body: JSON.stringify({ parentConceptId: parentRaw ? Number(parentRaw) : null })
+            });
+            setMessage("hierarchy-message", "Parent concept updated");
+        });
+    }
+
     kindSelect.addEventListener("change", syncKindFields);
     syncKindFields();
     await refreshCatalogue();
@@ -254,16 +436,26 @@ async function loadPatientPage() {
         const qualitativeTypes = types.filter(type => type.measurementKind === "QUALITATIVE");
 
         const typeSelect = document.getElementById("measurement-type-select");
-        typeSelect.innerHTML = quantitativeTypes.map(type => `<option value="${type.id}">${escapeHtml(type.name)}</option>`).join("");
+        typeSelect.innerHTML = `<option value="" selected disabled>Select phenomenon type</option>` + quantitativeTypes
+            .map(type => `<option value="${type.id}">${escapeHtml(type.name)}</option>`)
+            .join("");
 
         const typeMap = new Map(quantitativeTypes.map(type => [String(type.id), type]));
-        const unitSelect = document.getElementById("measurement-unit-select");
-        function syncUnits() {
+        const unitDatalist = document.getElementById("measurement-units-datalist");
+        const unitInput = document.getElementById("measurement-unit-input");
+
+        function syncMeasurementUnitSuggestions() {
             const selected = typeMap.get(typeSelect.value);
-            unitSelect.innerHTML = ((selected && selected.allowedUnits) || []).map(unit => `<option value="${escapeHtml(unit)}">${escapeHtml(unit)}</option>`).join("");
+            const units = (selected && selected.allowedUnits) || [];
+            if (unitDatalist) {
+                unitDatalist.innerHTML = units.map(unit => `<option value="${escapeHtml(unit)}"></option>`).join("");
+            }
+            if (unitInput) {
+                unitInput.value = "";
+            }
         }
-        typeSelect.onchange = syncUnits;
-        syncUnits();
+        typeSelect.onchange = syncMeasurementUnitSuggestions;
+        syncMeasurementUnitSuggestions();
 
         const categoryTypeSelect = document.getElementById("category-phenomenon-type-select");
         const phenomenonSelect = document.getElementById("phenomenon-select");
@@ -273,11 +465,11 @@ async function loadPatientPage() {
             const typeId = categoryTypeSelect.value;
             const selectedType = qualitativeWithPhenomena.find(type => String(type.id) === typeId);
             if (!selectedType) {
-                phenomenonSelect.innerHTML = `<option value="">Choose a phenomenon type above</option>`;
+                phenomenonSelect.innerHTML = `<option value="" selected disabled>Select phenomenon</option>`;
                 return;
             }
             const phenomena = selectedType.phenomena || [];
-            phenomenonSelect.innerHTML = phenomena.map(phenomenon =>
+            phenomenonSelect.innerHTML = `<option value="" selected disabled>Select phenomenon</option>` + phenomena.map(phenomenon =>
                 `<option value="${phenomenon.id}">${escapeHtml(phenomenon.name)}</option>`
             ).join("");
         }
@@ -294,7 +486,7 @@ async function loadPatientPage() {
         } else {
             categoryTypeSelect.disabled = false;
             phenomenonSelect.disabled = false;
-            categoryTypeSelect.innerHTML = qualitativeWithPhenomena.map(type =>
+            categoryTypeSelect.innerHTML = `<option value="" selected disabled>Select phenomenon type</option>` + qualitativeWithPhenomena.map(type =>
                 `<option value="${type.id}">${escapeHtml(type.name)}</option>`
             ).join("");
             categoryTypeSelect.onchange = syncCategoryPhenomenaOptions;
@@ -305,12 +497,22 @@ async function loadPatientPage() {
             `<option value="${protocol.id}">${escapeHtml(protocol.name)}</option>`
         ).join("");
 
-        document.getElementById("measurement-protocol-select").innerHTML =
+        const measurementProtocolSelect = document.getElementById("measurement-protocol-select");
+        const categoryProtocolSelect = document.getElementById("category-protocol-select");
+        measurementProtocolSelect.innerHTML =
             `<option value="">None</option>${protocolOptionRows}`;
-        document.getElementById("category-protocol-select").innerHTML =
+        categoryProtocolSelect.innerHTML =
             `<option value="">None</option>${protocolOptionRows}`;
 
-        setDefaultApplicabilityInputs();
+        [measurementProtocolSelect, categoryProtocolSelect].forEach(select => {
+            select.onchange = () => syncPlaceholderState(select);
+            syncPlaceholderState(select);
+        });
+        document.querySelectorAll('input[name="applicabilityTime"]').forEach(input => {
+            input.onchange = () => syncPlaceholderState(input);
+            input.oninput = () => syncPlaceholderState(input);
+            syncPlaceholderState(input);
+        });
     }
 
     async function refreshPatient() {
@@ -335,10 +537,11 @@ async function loadPatientPage() {
     }
 
     function renderObservationValueCell(observation) {
+        const inferredClass = observation.source === "INFERRED" ? " inferred-observation" : "";
         if (observation.observationType === "measurement") {
             return `
-                <td class="obs-cell-value">
-                    <div class="obs-value-block">
+                <td class="obs-cell-value${inferredClass}">
+                    <div class="obs-value-block${inferredClass}">
                         <div class="obs-value-main">
                             <span class="amount">${escapeHtml(String(observation.amount))}</span>
                             <span class="unit">${escapeHtml(observation.unit)}</span>
@@ -351,8 +554,8 @@ async function loadPatientPage() {
         const presenceClass = present ? "presence-badge presence-badge--present" : "presence-badge presence-badge--absent";
         const presenceLabel = present ? "Present" : "Absent";
         return `
-                <td class="obs-cell-value">
-                    <div class="obs-value-block">
+                <td class="obs-cell-value${inferredClass}">
+                    <div class="obs-value-block${inferredClass}">
                         <div class="obs-concept-line">
                             <span class="obs-concept-name">${escapeHtml(observation.phenomenon)}</span>
                             <span class="${presenceClass}">${presenceLabel}</span>
@@ -371,11 +574,15 @@ async function loadPatientPage() {
                 <td>${escapeHtml(observation.phenomenonType)}</td>
                 ${renderObservationValueCell(observation)}
                 <td>${formatDateTime(observation.applicabilityTime)}</td>
-                <td>${formatDateTime(observation.recordingTime)}</td>
+                <td>
+                    ${formatDateTime(observation.recordingTime)}
+                    <div class="obs-table-meta">By: ${escapeHtml(observation.actingUser || "—")}</div>
+                </td>
                 <td>${observation.protocol ? escapeHtml(observation.protocol) : "—"}</td>
                 <td>
                     <span class="status ${observation.status}">${escapeHtml(observation.status)}</span>
                     ${observation.rejectionReason ? `<div class="obs-table-meta" style="margin-top:0.35rem">${escapeHtml(observation.rejectionReason)}</div>` : ""}
+                    <div class="obs-table-meta">${escapeHtml(observation.source || "MANUAL")}${observation.anomaly ? " · ANOMALY" : ""}</div>
                 </td>
                 <td>${observation.status === "ACTIVE" ? `<button type="button" data-id="${observation.id}" class="reject-button secondary">Reject</button>` : "—"}</td>
             </tr>
@@ -403,6 +610,15 @@ async function loadPatientPage() {
     document.getElementById("measurement-form").addEventListener("submit", async event => {
         event.preventDefault();
         const form = event.target;
+        if (!form.phenomenonTypeId.value) {
+            setMessage("measurement-message", "Select phenomenon type.", true);
+            return;
+        }
+        const unit = (form.unit && form.unit.value.trim()) || "";
+        if (!unit) {
+            setMessage("measurement-message", "Enter a unit.", true);
+            return;
+        }
         try {
             await request("/api/observations/measurement", {
                 method: "POST",
@@ -410,7 +626,7 @@ async function loadPatientPage() {
                     patientId: Number(patientId),
                     phenomenonTypeId: Number(form.phenomenonTypeId.value),
                     amount: Number(form.amount.value),
-                    unit: form.unit.value,
+                    unit,
                     protocolId: form.protocolId.value ? Number(form.protocolId.value) : null,
                     applicabilityTime: toIsoOrNull(form.applicabilityTime.value)
                 })
@@ -460,13 +676,18 @@ async function loadPatientPage() {
                 : `${inferences.length} inferred concept(s) from active rules.`);
             document.getElementById("inference-results").innerHTML = inferences.length === 0
                 ? `<div class="inference-empty-hint">
-                    <p class="obs-table-meta">Rules only use <strong>active</strong> category observations marked <strong>Present</strong>. Measurements are not used. <strong>Rejected</strong> rows do not count.</p>
-                    <p class="obs-table-meta">The starter rule needs both <strong>Structural Condition → Poor</strong> and <strong>Symptom → Fever</strong> as Present; it then suggests <strong>Symptom → High Risk</strong> (unless High Risk is already Present). If any of that is missing, the list here stays empty.</p>
+                    <p class="obs-table-meta">No inferred rule to show for this patient right now.</p>
                 </div>`
                 : inferences.map(inference => `
                 <div class="inference-card">
                     <div class="inference-card__type">${escapeHtml(inference.phenomenonTypeName)}</div>
                     <div class="inference-card__name">${escapeHtml(inference.phenomenonName)}</div>
+                    <div class="obs-table-meta">Strategy: ${escapeHtml(inference.strategyUsed || "UNKNOWN")}</div>
+                    ${(inference.evidence || []).length > 0
+                        ? `<div class="obs-table-meta">Evidence: ${(inference.evidence || [])
+                            .map(item => escapeHtml(item.phenomenonName + " (" + item.presence + ", " + item.source + ")"))
+                            .join(", ")}</div>`
+                        : ""}
                 </div>
             `).join("");
         } catch (error) {
@@ -496,6 +717,7 @@ async function loadLogsPage() {
             <td><pre>${entry.payload}</pre></td>
             <td>${entry.userName}</td>
             <td>${entry.executedAt}</td>
+            <td>${entry.undone ? "Undone" : `<button class="undo-button" data-id="${entry.id}">Undo</button>`}</td>
         </tr>
     `).join("");
 
@@ -509,9 +731,28 @@ async function loadLogsPage() {
             <td>${entry.timestamp}</td>
         </tr>
     `).join("");
+
+    document.querySelectorAll(".undo-button").forEach(button => {
+        button.addEventListener("click", async () => {
+            try {
+                await request(`/api/command-log/${button.dataset.id}/undo`, { method: "POST" });
+                await loadLogsPage();
+            } catch (error) {
+                alert(error.message);
+            }
+        });
+    });
 }
 
-loadIndexPage();
-loadCataloguePage();
-loadPatientPage();
-loadLogsPage();
+(async () => {
+    markActiveNavLink();
+    try {
+        await initUserSession();
+    } catch (error) {
+        console.error(error);
+    }
+    await loadIndexPage();
+    await loadCataloguePage();
+    await loadPatientPage();
+    await loadLogsPage();
+})();
